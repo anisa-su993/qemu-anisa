@@ -3984,9 +3984,24 @@ static CXLRetCode cmd_dcd_add_dyn_cap_rsp(const struct cxl_cmd *cmd,
                                              hmb_dc, fw, dpa, len,
                                              tag, 0, rid, offset, mr_idx);
         } else {
+            HostMemoryBackend *phmb;
+            struct CXLFixedWindow *pfw;
+            uint64_t poffset;
+            uint8_t *ptag = NULL;
+            int prid;
+
+            /*
+             * Keep the tag the extent was offered with: a later tag-based
+             * release selects accepted extents by it.
+             */
+            if (cxl_extent_find_extent_detail(&ct3d->dc.extents_pending,
+                                              dpa, len, tag, &phmb, &pfw,
+                                              &prid, &poffset)) {
+                ptag = tag;
+            }
             cxl_insert_extent_to_extent_list(extent_list,
                                              NULL, NULL, dpa, len,
-                                             NULL, 0, -1,
+                                             ptag, 0, -1,
                                              (uint64_t)-1, -1);
         }
         ct3d->dc.total_extent_count += 1;

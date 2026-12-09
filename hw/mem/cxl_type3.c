@@ -2425,12 +2425,17 @@ static void qmp_cxl_process_dynamic_capacity_prescriptive(const char *path,
         error_setg(errp, "region id is too large");
         return;
     }
+    /* The tag is optional; an omitted one means an untagged extent */
+    QemuUUID uuid = { };
+    if (tag && qemu_uuid_parse(tag, &uuid) < 0) {
+        error_setg(errp, "tag is not a valid UUID");
+        return;
+    }
+
     block_size = dcd->dc.regions[rid].block_size;
     blk_bitmap = bitmap_new(dcd->dc.regions[rid].len / block_size);
 
     /* Sanity check and count the extents */
-    QemuUUID uuid;
-    qemu_uuid_parse(tag, &uuid);
     list = records;
     while (list) {
         offset = list->value->offset;
@@ -2534,6 +2539,23 @@ static void qmp_cxl_process_dynamic_capacity_prescriptive(const char *path,
         extents[i].len = len;
         memcpy(extents[i].tag, &uuid.data, 0x10);
         extents[i].shared_seq = 0;
+        if (type == DC_EVENT_RELEASE_CAPACITY && !tag) {
+            CXLDCExtent *acc;
+
+            /*
+             * No tag given: a device releases an extent under the tag it
+             * was accepted with, so take it from the committed extent.
+             * An explicit tag (the null uuid included) is sent as given.
+             */
+            QTAILQ_FOREACH(acc, &dcd->dc.extents, node) {
+                if (acc->start_dpa <= dpa &&
+                    dpa + len <= acc->start_dpa + acc->len) {
+                    memcpy(extents[i].tag, acc->tag, sizeof(extents[i].tag));
+                    extents[i].shared_seq = acc->shared_seq;
+                    break;
+                }
+            }
+        }
         if (type == DC_EVENT_ADD_CAPACITY) {
             if (!dcd->dc.total_capacity_cmd) {
                 group = cxl_insert_extent_to_extent_group(group,
@@ -2598,7 +2620,10 @@ static void qmp_cxl_process_dynamic_capacity_tag_based(const char *path,
     }
 
     QemuUUID uuid_req;
-    qemu_uuid_parse(tag, &uuid_req);
+    if (!tag || qemu_uuid_parse(tag, &uuid_req) < 0) {
+        error_setg(errp, "tag-based removal needs a valid tag");
+        return;
+    }
 
     list = &dcd->dc.extents;
     size_t cap = 8, n = 0;
@@ -2615,9 +2640,11 @@ static void qmp_cxl_process_dynamic_capacity_tag_based(const char *path,
             extents = g_renew(CXLDCExtentRaw, extents, cap);
         }
 
-        extents[n++] = (CXLDCExtentRaw){ .start_dpa = ent->start_dpa,
-                                         .len = ent->len,
-                                         .shared_seq = 0 };
+        extents[n] = (CXLDCExtentRaw){ .start_dpa = ent->start_dpa,
+                                       .len = ent->len,
+                                       .shared_seq = ent->shared_seq };
+        memcpy(extents[n].tag, ent->tag, sizeof(extents[n].tag));
+        n++;
     }
 
     if (n == 0) {
