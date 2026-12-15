@@ -4014,6 +4014,15 @@ static CXLRetCode cmd_dcd_add_dyn_cap_rsp(const struct cxl_cmd *cmd,
                                  in);
     }
 
+    /*
+     * A response split across payloads sets the More flag (CXL r3.1
+     * Table 8-168) on all but its last part; the pending group it answers
+     * stays until that last part arrives.
+     */
+    if (in->flags & BIT(0)) {
+        return CXL_MBOX_SUCCESS;
+    }
+
     /* Remove the first extent group in the pending list */
     num = cxl_extent_group_list_delete_front(&ct3d->dc.extents_pending);
     ct3d->dc.total_extent_count -= num;

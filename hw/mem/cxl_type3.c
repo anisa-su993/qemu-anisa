@@ -1409,9 +1409,20 @@ void ct3d_reset(DeviceState *dev)
     CXLType3Dev *ct3d = CXL_TYPE3(dev);
     uint32_t *reg_state = ct3d->cxl_cstate.crb.cache_mem_registers;
     uint32_t *write_msk = ct3d->cxl_cstate.crb.cache_mem_regs_write_mask;
+    Range *dvsec = &ct3d->cxl_cstate.dvsecs[PCIE_CXL_DEVICE_DVSEC];
 
     pcie_cap_fill_link_ep_usp(PCI_DEVICE(dev), ct3d->width, ct3d->speed,
                               ct3d->flitmode);
+    /*
+     * The PCI reset leaves the DVSEC alone, so Mem_Enable set by the
+     * previous host stayed set and a rebooted host read the range
+     * registers instead of the HDM decoders.  Restore the control
+     * register to its realize-time value.
+     */
+    if (!range_is_empty(dvsec)) {
+        pci_set_word(PCI_DEVICE(dev)->config + range_lob(dvsec) +
+                     offsetof(CXLDVSECDevice, ctrl), 0x2);
+    }
     cxl_component_register_init_common(reg_state, write_msk,
                                        CXL2_TYPE3_DEVICE, ct3d->hdmdb);
     cxl_device_register_init_t3(ct3d, CXL_T3_MSIX_MBOX);
