@@ -17,6 +17,27 @@
 /* Artificial limit on the number of events a log can hold */
 #define CXL_TEST_EVENT_OVERFLOW 8
 
+/*
+ * TEST ONLY: CXL_TEST_EVENT_LOG_DEPTH in the environment overrides the
+ * number of records a log holds before it overflows, so a test can queue a
+ * chain longer than eight records.
+ */
+static unsigned int cxl_event_log_depth(void)
+{
+    static unsigned int depth;
+    const char *env;
+
+    if (depth) {
+        return depth;
+    }
+    env = getenv("CXL_TEST_EVENT_LOG_DEPTH");
+    depth = env ? strtoul(env, NULL, 0) : 0;
+    if (!depth) {
+        depth = CXL_TEST_EVENT_OVERFLOW;
+    }
+    return depth;
+}
+
 static void reset_overflow(CXLEventLog *log)
 {
     log->overflow_err_count = 0;
@@ -109,7 +130,7 @@ bool cxl_event_insert(CXLDeviceState *cxlds, CXLEventLogType log_type,
 
     QEMU_LOCK_GUARD(&log->lock);
 
-    if (cxl_event_count(log) >= CXL_TEST_EVENT_OVERFLOW) {
+    if (cxl_event_count(log) >= cxl_event_log_depth()) {
         if (log->overflow_err_count == 0) {
             log->first_overflow_timestamp = time;
         }
